@@ -1,65 +1,62 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>MUSIC</title>
-<style>
-:root{--bg:#fff;--fg:#000;--dim:#a0a0a0;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media (prefers-color-scheme:dark){:root{--bg:#000;--fg:#fff;--dim:#666;color-scheme:dark}}
-html,body{height:100%;margin:0}
-body{background:var(--bg);color:var(--fg);font:11px/1.9 "Courier New",ui-monospace,monospace;letter-spacing:.12em;text-transform:uppercase;display:flex;flex-direction:column;align-items:center;justify-content:center}
-main{width:min(360px,86vw);display:flex;flex-direction:column;gap:2.4em}
-h1{font:inherit;margin:0;text-align:center}
-#list{display:flex;flex-direction:column;max-height:55vh;overflow-y:auto}
-.t{all:unset;cursor:pointer;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.t:hover,.t.on{color:var(--fg)}
-#bar{height:1px;background:var(--dim);cursor:pointer;position:relative;padding:6px 0;background-clip:content-box}
-#fill{position:absolute;left:0;top:6px;height:1px;width:0;background:var(--fg)}
-#time{display:flex;justify-content:space-between;color:var(--dim)}
-#empty{text-align:center;color:var(--dim)}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101114">
+  <title>Music</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #101114; color: #f5f5f5; }
+    body { max-width: 760px; margin: 0 auto; padding: 3rem 1.25rem; }
+    h1 { margin-bottom: .35rem; }
+    p { color: #aaa; }
+    audio { width: 100%; margin: 1.5rem 0; }
+    ul { list-style: none; padding: 0; }
+    li { border-top: 1px solid #303138; }
+    button { width: 100%; padding: 1rem .25rem; border: 0; background: none; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+    button:hover, button[aria-current="true"] { color: #9dc1ff; }
+    #status { min-height: 1.5em; }
+  </style>
 </head>
 <body>
-<main>
-<h1>MUSIC</h1>
-<div id="list"></div>
-<div id="player" hidden>
-<div id="bar"><div id="fill"></div></div>
-<div id="time"><span id="cur">0:00</span><span id="dur">0:00</span></div>
-</div>
-</main>
-<script>
-const $=id=>document.getElementById(id);
-const audio=new Audio();audio.preload='none';
-let tracks=[],now=-1;
-const fmt=s=>{s=Math.floor(s||0);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+  <main>
+    <h1>Music</h1>
+    <p id="status">Loading tracks…</p>
+    <audio id="player" controls preload="metadata"></audio>
+    <ul id="tracks" aria-label="Tracks"></ul>
+  </main>
+  <script>
+    const player = document.querySelector('#player');
+    const list = document.querySelector('#tracks');
+    const status = document.querySelector('#status');
 
-function render(){
-  const list=$('list');list.textContent='';
-  if(!tracks.length){const e=document.createElement('div');e.id='empty';e.textContent='nothing yet';list.appendChild(e)}
-  tracks.forEach((t,i)=>{
-    const b=document.createElement('button');b.className='t'+(i===now?' on':'');
-    b.textContent=String(i+1).padStart(2,'0')+'  '+t.title;
-    b.onclick=()=>play(i);list.appendChild(b);
-  });
-}
-function play(i){
-  if(i===now){audio.paused?audio.play().catch(()=>{}):audio.pause();return}
-  now=i;audio.src=tracks[i].url;audio.play().catch(()=>{});
-  $('player').hidden=false;render();
-}
-audio.ontimeupdate=()=>{
-  const d=audio.duration||0;
-  $('fill').style.width=d?(audio.currentTime/d*100)+'%':'0';
-  $('cur').textContent=fmt(audio.currentTime);$('dur').textContent=fmt(d);
-};
-audio.onended=()=>{if(now<tracks.length-1)play(now+1)};
-$('bar').onclick=e=>{
-  const r=$('bar').getBoundingClientRect();
-  if(audio.duration)audio.currentTime=(e.clientX-r.left)/r.width*audio.duration;
-};
-fetch('/tracks.json').then(r=>r.json()).then(j=>{tracks=j;render()}).catch(render);
-</script>
+    fetch('./tracks.json')
+      .then(response => {
+        if (!response.ok) throw new Error('Could not load the track list.');
+        return response.json();
+      })
+      .then(tracks => {
+        if (!tracks.length) {
+          status.textContent = 'No tracks yet. Add audio files to the public/music folder.';
+          return;
+        }
+        status.textContent = `${tracks.length} track${tracks.length === 1 ? '' : 's'}`;
+        tracks.forEach((track, index) => {
+          const item = document.createElement('li');
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = `${index + 1}. ${track.title}`;
+          button.addEventListener('click', () => {
+            document.querySelectorAll('#tracks button').forEach(el => el.removeAttribute('aria-current'));
+            button.setAttribute('aria-current', 'true');
+            player.src = './music/' + encodeURIComponent(track.title);
+            player.play();
+          });
+          item.append(button);
+          list.append(item);
+        });
+      })
+      .catch(error => { status.textContent = error.message; });
+  </script>
 </body>
 </html>
