@@ -20,6 +20,9 @@ header{text-align:center}
 .i{all:unset;cursor:pointer;color:var(--dim)}
 .i:hover,.i.on{color:var(--fg)}
 .info{padding:.2em 0 1em 2.9em;display:flex;flex-direction:column;gap:.3em}
+.ctl{display:flex;gap:1.6em;padding:.2em 0 1em 2.9em}
+.c{all:unset;cursor:pointer;color:var(--dim)}
+.c:hover{color:var(--fg)}
 .notes{text-transform:none;letter-spacing:.04em;white-space:pre-line;color:var(--dim)}
 .t:hover,.t.on{color:var(--fg)}
 .t span:nth-child(2){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -44,7 +47,7 @@ header{text-align:center}
 <script>
 const $=id=>document.getElementById(id);
 const audio=new Audio();audio.preload='auto';
-let D={tracks:[]},C={},now=-1,open=-1,pendingViz=null,vd=null,warmed=-1,color='#000';
+let D={tracks:[]},C={},now=-1,alt=-1,ex={},open=-1,pendingViz=null,blobs={},vd=null,warmed=-1,color='#000';
 const lv=new Float32Array(64);
 const fmt=s=>{s=Math.floor(s||0);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
 const get=(u,d)=>fetch(u).then(r=>r.ok?r.json():d).catch(()=>d);
@@ -60,6 +63,7 @@ function init(){
     if(D.cover){const i=$('cover');i.onload=()=>i.hidden=false;i.src=D.cover}
   }
   render();
+  if(C.preloadAll!==false)preloadAll();
   let seen=false;try{seen=sessionStorage.getItem('seen')==='1'}catch(e){}
   if(C.showNotice!==false&&C.notice&&!seen){
     $('ntext').textContent=C.notice;$('nbtn').textContent=C.noticeButton||'enter';$('notice').hidden=false;
@@ -67,42 +71,67 @@ function init(){
   }
 }
 
+// Downloads every song into memory one after another, so tapping a track starts instantly.
+async function preloadAll(){
+  for(let i=0;i<D.tracks.length;i++){
+    try{const r=await fetch(D.tracks[i].url);if(r.ok)blobs[i]=URL.createObjectURL(await r.blob())}catch(e){}
+  }
+}
+
 function render(){
   const l=$('list'),st=l.scrollTop;l.textContent='';
   if(!D.tracks.length){l.textContent=D.err?'could not load tracks.json':'nothing yet';l.style.textAlign='center';return}
+  const row=(cls,cells,fn)=>{const b=document.createElement('button');b.className='t'+cls;
+    cells.forEach(x=>{const s=document.createElement('span');s.textContent=x;b.appendChild(s)});b.onclick=fn;return b};
+  const small=(txt,on,fn)=>{const x=document.createElement('button');x.className='i'+(on?' on':'');x.textContent=txt;x.onclick=fn;return x};
   D.tracks.forEach((t,i)=>{
     const r=document.createElement('div');r.className='row';
-    const b=document.createElement('button');b.className='t'+(i===now?' on':'');
-    [String(i+1).padStart(2,'0'),t.title,t.dur?fmt(t.dur):''].forEach(x=>{const s=document.createElement('span');s.textContent=x;b.appendChild(s)});
-    b.onclick=()=>play(i);r.appendChild(b);
+    r.appendChild(row(i===now?' on':'',[String(i+1).padStart(2,'0'),t.title,t.dur?fmt(t.dur):''],()=>i===now?play(i,alt):play(i)));
+    const ph=txt=>{const x=small(txt,false,null);x.style.visibility='hidden';x.disabled=true;return x};
+    if(t.alts)r.appendChild(small('[+'+t.alts.length+']',ex[i],()=>{ex[i]=!ex[i];render()}));
+    else if(D.tracks.some(u=>u.alts))r.appendChild(ph('[+9]'));
     const n=t.info;
-    if(n){const x=document.createElement('button');x.className='i'+(open===i?' on':'');x.textContent='[i]';
-      x.onclick=()=>{open=open===i?-1:i;render()};r.appendChild(x)}
+    r.appendChild(n?small('[i]',open===i,()=>{open=open===i?-1:i;render()}):ph('[i]'));
     l.appendChild(r);
+    if(t.alts&&ex[i]){
+      [t,...t.alts].forEach((m,k)=>{
+        const a=k-1,q=document.createElement('div');q.className='row';
+        const meta=[m.info&&m.info.bpm?m.info.bpm+' bpm':'',m.dur?fmt(m.dur):''].filter(Boolean).join('  ');
+        q.appendChild(row(i===now&&a===alt?' on':'',['',k?m.title:'main',meta],()=>play(i,a)));
+        l.appendChild(q);
+      });
+    }
     if(n&&open===i){
       const p=document.createElement('div');p.className='info';
       [['bpm',n.bpm],['sample',n.sample]].forEach(([k,v])=>{if(v){const d=document.createElement('div');d.textContent=k+'  '+v;p.appendChild(d)}});
       if(n.notes){const d=document.createElement('div');d.className='notes';d.textContent=n.notes;p.appendChild(d)}
       l.appendChild(p);
     }
+    if(i===now){
+      const c=document.createElement('div');c.className='ctl';
+      [['prev',prev],[audio.paused?'play':'pause',()=>audio.paused?audio.play().catch(()=>{}):audio.pause()],['next',()=>step(1)]].forEach(([txt,fn],k)=>{
+        const b=document.createElement('button');b.className='c';b.textContent=txt;if(k===1)b.id='pp';b.onclick=fn;c.appendChild(b)});
+      l.appendChild(c);
+    }
   });
   l.scrollTop=st;
 }
 
-function play(i){
-  if(i===now){audio.paused?audio.play().catch(()=>{}):audio.pause();return}
-  const t=D.tracks[i];now=i;vd=null;
-  audio.src=t.url;audio.play().catch(()=>{});
-  pendingViz=t.viz?[i,t.viz]:null;
+function play(i,a=-1){
+  if(i===now&&a===alt){audio.paused?audio.play().catch(()=>{}):audio.pause();return}
+  const t=D.tracks[i],m=a>=0?t.alts[a]:t;now=i;alt=a;vd=null;
+  audio.src=(a<0&&blobs[i])||m.url;audio.play().catch(()=>{});
+  pendingViz=m.viz?[i+':'+a,m.viz]:null;
   $('cur').textContent='loading…';$('dur').textContent='';
-  $('player').hidden=false;render();setSession(t);
+  $('player').hidden=false;render();setSession(t,m);
 }
 const step=d=>{const n=now+d;if(n>=0&&n<D.tracks.length)play(n)};
+const prev=()=>audio.currentTime>3||now<1?(audio.currentTime=0):step(-1);
 
-function setSession(t){
+function setSession(t,m){
   if(!('mediaSession' in navigator))return;
   const ms=navigator.mediaSession;
-  ms.metadata=new MediaMetadata({title:t.title,artist:t.artist||D.artist||'',album:D.album||'',
+  ms.metadata=new MediaMetadata({title:m===t?t.title:t.title+' ('+m.title+')',artist:t.artist||D.artist||'',album:D.album||'',
     artwork:D.cover?[{src:new URL(D.cover,location.href).href,sizes:'800x800'}]:[]});
   const h=(a,f)=>{try{ms.setActionHandler(a,f)}catch(e){}};
   h('play',()=>audio.play());h('pause',()=>audio.pause());
@@ -117,11 +146,12 @@ audio.ontimeupdate=()=>{
   const d=audio.duration||0;
   $('fill').style.width=d?(audio.currentTime/d*100)+'%':'0';
   $('cur').textContent=fmt(audio.currentTime);$('dur').textContent=fmt(d);
-  if(d&&audio.currentTime/d>.6&&warmed!==now&&now<D.tracks.length-1){warmed=now;fetch(D.tracks[now+1].url).catch(()=>{})}
+  if(d&&audio.currentTime/d>.6&&C.preloadAll===false&&warmed!==now&&now<D.tracks.length-1){warmed=now;fetch(D.tracks[now+1].url).catch(()=>{})}
   if('mediaSession' in navigator&&d){try{navigator.mediaSession.setPositionState({duration:d,position:audio.currentTime,playbackRate:1})}catch(e){}}
 };
 audio.onwaiting=()=>{$('cur').textContent='loading…'};
-audio.onplaying=()=>{if(pendingViz){const [i,u]=pendingViz;pendingViz=null;fetch(u).then(r=>r.arrayBuffer()).then(b=>{if(now===i)vd=new Uint8Array(b)}).catch(()=>{})}};
+audio.onplaying=()=>{if(pendingViz){const [k,u]=pendingViz;pendingViz=null;fetch(u).then(r=>r.arrayBuffer()).then(b=>{if(now+':'+alt===k)vd=new Uint8Array(b)}).catch(()=>{})}};
+audio.onplay=audio.onpause=()=>{const e=$('pp');if(e)e.textContent=audio.paused?'play':'pause'};
 audio.onended=()=>step(1);
 $('bar').onclick=e=>{const r=$('bar').getBoundingClientRect();if(audio.duration)audio.currentTime=(e.clientX-r.left)/r.width*audio.duration};
 

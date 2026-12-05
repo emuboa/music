@@ -73,42 +73,76 @@ function parseInfo(text) {
 }
 let nj = {}; try { nj = JSON.parse(fs.readFileSync(path.join(pub, 'notes.json'), 'utf8')); } catch (e) {}
 
+const AUDIO = /\.(mp3|m4a|aac|wav|flac|ogg|opus)$/i;
+const nat = (a, b) => a.localeCompare(b, undefined, { numeric: true });
+const strip = f => f.replace(/\.[^.]+$/, '').replace(/^\d+[\s._-]+/, '');
+
 (async () => {
   const mm = await import('music-metadata');
   for (const d of [mdir, path.join(pub, 'audio'), path.join(pub, 'viz')]) fs.mkdirSync(d, { recursive: true });
-  const files = fs.readdirSync(mdir).filter(f => /\.(mp3|m4a|aac|wav|flac|ogg|opus)$/i.test(f))
-    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-  const list = []; let pic = null;
-  for (const f of files) {
-    const p = path.join(mdir, f); let m = { common: {}, format: {} };
-    try { m = await mm.parseFile(p); } catch (e) { console.log('could not read tags: ' + f); }
-    const c = m.common;
-    if (!pic && c.picture && c.picture[0]) pic = c.picture[0];
-    const info = {};
+
+  // A track is either a file in music/, or a folder (main mix + alternate mixes).
+  const entries = [];
+  for (const d of fs.readdirSync(mdir, { withFileTypes: true }).sort((a, b) => nat(a.name, b.name))) {
+    if (d.isFile() && AUDIO.test(d.name)) entries.push({ dir: null, files: [d.name] });
+    else if (d.isDirectory()) {
+      const files = fs.readdirSync(path.join(mdir, d.name)).filter(f => AUDIO.test(f)).sort(nat);
+      if (!files.length) continue;
+      const i = files.findIndex(f => /^main\./i.test(f));
+      if (i > 0) files.unshift(files.splice(i, 1)[0]);
+      entries.push({ dir: d.name, files });
+    }
+  }
+
+  async function read(e, f, isMain) {
+    const p = path.join(mdir, e.dir || '', f); let m = { common: {}, format: {} };
+    try { m = await mm.parseFile(p); } catch (err) { console.log('could not read tags: ' + f); }
+    const c = m.common, base = f.replace(/\.[^.]+$/, ''), info = {};
     if (c.bpm) info.bpm = Math.round(c.bpm);
     else if (hasFF) { const b = probeBpm(p); if (b) info.bpm = b; }
     const pc = parseInfo(norm(c.comment));
-    for (const k of ['bpm', 'sample', 'notes']) if (!info[k] && pc[k]) info[k] = pc[k];
-    const fb = nj[f] || nj[f.replace(/\.[^.]+$/, '')] || {};
-    for (const k of ['bpm', 'sample', 'notes']) if (!info[k] && fb[k]) info[k] = fb[k];
-    list.push({ f, p, info, title: c.title || f.replace(/\.[^.]+$/, '').replace(/^\d+[\s._-]+/, ''),
-      artist: c.artist || '', albumartist: c.albumartist || c.artist || '', album: c.album || '',
-      no: (c.track && c.track.no) || 0, dur: Math.round(m.format.duration || 0) });
+    const keys = e.dir ? (isMain ? [e.dir, e.dir + '/' + f, e.dir + '/' + base] : [e.dir + '/' + base, e.dir + '/' + f]) : [f, base];
+    const fb = keys.map(k => nj[k]).find(Boolean) || {};
+    for (const k of ['bpm', 'sample', 'notes']) {
+      if (!info[k] && pc[k]) info[k] = pc[k];
+      if (!info[k] && fb[k]) info[k] = fb[k];
+    }
+    return { f, p, c, info, dur: Math.round(m.format.duration || 0) };
   }
-  if (list.length && list.every(t => t.no)) list.sort((a, b) => a.no - b.no);
 
-  const tracks = list.map((t, i) => {
-    const id = String(i + 1).padStart(2, '0');
-    const x = hasFF ? decode(t.p) : null;
-    let url = 'music/' + encodeURIComponent(t.f), viz = null;
+  let pic = null;
+  for (const e of entries) {
+    e.mixes = [];
+    for (let j = 0; j < e.files.length; j++) {
+      const r = await read(e, e.files[j], j === 0);
+      if (!pic && r.c.picture && r.c.picture[0]) pic = r.c.picture[0];
+      e.mixes.push(r);
+    }
+    const c = e.mixes[0].c;
+    e.title = e.dir ? strip(e.dir) : (c.title || strip(e.files[0]));
+    e.artist = c.artist || ''; e.albumartist = c.albumartist || c.artist || ''; e.album = c.album || '';
+    e.no = (c.track && c.track.no) || 0;
+  }
+  if (entries.length && entries.every(e => e.no)) entries.sort((a, b) => a.no - b.no);
+
+  function encode(r, id) {
+    const x = hasFF ? decode(r.p) : null;
+    let url = 'music/' + path.relative(mdir, r.p).split(path.sep).map(encodeURIComponent).join('/'), viz = null;
     if (hasFF) {
       const out = path.join(pub, 'audio', id + '.mp3');
-      const ok = ff(['-i', t.p, '-vn', '-map_metadata', '-1', '-codec:a', 'libmp3lame', '-q:a', String(MP3_QUALITY), out]).status === 0;
-      if (ok && (/\.(wav|flac)$/i.test(t.f) || fs.statSync(out).size < fs.statSync(t.p).size)) url = 'audio/' + id + '.mp3';
+      const ok = ff(['-i', r.p, '-vn', '-map_metadata', '-1', '-codec:a', 'libmp3lame', '-q:a', String(MP3_QUALITY), out]).status === 0;
+      if (ok && (/\.(wav|flac)$/i.test(r.f) || fs.statSync(out).size < fs.statSync(r.p).size)) url = 'audio/' + id + '.mp3';
       else if (fs.existsSync(out)) fs.unlinkSync(out);
     }
     if (x) { const v = spectrum(x); if (v) { fs.writeFileSync(path.join(pub, 'viz', id + '.bin'), v); viz = 'viz/' + id + '.bin'; } }
-    return { title: t.title, artist: t.artist, dur: t.dur, url, viz, info: Object.keys(t.info).length ? t.info : undefined };
+    return { dur: r.dur, url, viz, info: Object.keys(r.info).length ? r.info : undefined };
+  }
+
+  const tracks = entries.map((e, i) => {
+    const id = String(i + 1).padStart(2, '0');
+    const t = { title: e.title, artist: e.artist, ...encode(e.mixes[0], id) };
+    if (e.mixes.length > 1) t.alts = e.mixes.slice(1).map((r, j) => ({ title: strip(r.f), ...encode(r, id + '-' + (j + 1)) }));
+    return t;
   });
 
   let cover = null;
@@ -119,6 +153,6 @@ let nj = {}; try { nj = JSON.parse(fs.readFileSync(path.join(pub, 'notes.json'),
     fs.unlinkSync(raw); cover = 'cover.jpg';
   }
   fs.writeFileSync(path.join(pub, 'tracks.json'), JSON.stringify({
-    album: mode(list.map(t => t.album)), artist: mode(list.map(t => t.albumartist)), cover, fps: FPS, bands: B, tracks }));
-  console.log(tracks.length + ' track(s), cover: ' + (cover || 'none'));
+    album: mode(entries.map(e => e.album)), artist: mode(entries.map(e => e.albumartist)), cover, fps: FPS, bands: B, tracks }));
+  console.log(tracks.length + ' track(s), ' + tracks.reduce((n, t) => n + (t.alts ? t.alts.length : 0), 0) + ' alternate mix(es), cover: ' + (cover || 'none'));
 })();
