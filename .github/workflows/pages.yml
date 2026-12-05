@@ -24,9 +24,14 @@ jobs:
         with:
           node-version: 20
 
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
       - name: Build track list
         working-directory: music-site
-        run: npm run build
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
 
       - uses: actions/configure-pages@v5
 
