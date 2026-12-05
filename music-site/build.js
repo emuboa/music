@@ -4,6 +4,7 @@
 //   public/audio/*.mp3 (WAV/FLAC converted to MP3 so they load fast)
 const fs = require('fs'), path = require('path'), { spawnSync } = require('child_process');
 const pub = path.join(__dirname, 'public'), mdir = path.join(pub, 'music');
+const MP3_QUALITY = 3; // 0 = best ... 9 = smallest; 3 is about 170 kbps (320 kbps files shrink to roughly half)
 const SR = 16000, N = 512, HOP = 800, B = 32, S = 4, FPS = SR / HOP;
 const ff = a => spawnSync('ffmpeg', ['-v', 'error', '-y', ...a], { maxBuffer: 1 << 28 });
 const hasFF = spawnSync('ffmpeg', ['-version']).status === 0;
@@ -100,9 +101,11 @@ let nj = {}; try { nj = JSON.parse(fs.readFileSync(path.join(pub, 'notes.json'),
     const id = String(i + 1).padStart(2, '0');
     const x = hasFF ? decode(t.p) : null;
     let url = 'music/' + encodeURIComponent(t.f), viz = null;
-    if (hasFF && /\.(wav|flac)$/i.test(t.f)) {
+    if (hasFF) {
       const out = path.join(pub, 'audio', id + '.mp3');
-      if (ff(['-i', t.p, '-vn', '-codec:a', 'libmp3lame', '-b:a', '192k', out]).status === 0) url = 'audio/' + id + '.mp3';
+      const ok = ff(['-i', t.p, '-vn', '-map_metadata', '-1', '-codec:a', 'libmp3lame', '-q:a', String(MP3_QUALITY), out]).status === 0;
+      if (ok && (/\.(wav|flac)$/i.test(t.f) || fs.statSync(out).size < fs.statSync(t.p).size)) url = 'audio/' + id + '.mp3';
+      else if (fs.existsSync(out)) fs.unlinkSync(out);
     }
     if (x) { const v = spectrum(x); if (v) { fs.writeFileSync(path.join(pub, 'viz', id + '.bin'), v); viz = 'viz/' + id + '.bin'; } }
     return { title: t.title, artist: t.artist, dur: t.dur, url, viz, info: Object.keys(t.info).length ? t.info : undefined };

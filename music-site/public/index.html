@@ -44,7 +44,7 @@ header{text-align:center}
 <script>
 const $=id=>document.getElementById(id);
 const audio=new Audio();audio.preload='auto';
-let D={tracks:[]},C={},now=-1,open=-1,vd=null,warmed=-1,color='#000';
+let D={tracks:[]},C={},now=-1,open=-1,pendingViz=null,vd=null,warmed=-1,color='#000';
 const lv=new Float32Array(64);
 const fmt=s=>{s=Math.floor(s||0);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
 const get=(u,d)=>fetch(u).then(r=>r.ok?r.json():d).catch(()=>d);
@@ -93,7 +93,8 @@ function play(i){
   if(i===now){audio.paused?audio.play().catch(()=>{}):audio.pause();return}
   const t=D.tracks[i];now=i;vd=null;
   audio.src=t.url;audio.play().catch(()=>{});
-  if(t.viz)fetch(t.viz).then(r=>r.arrayBuffer()).then(b=>{if(now===i)vd=new Uint8Array(b)}).catch(()=>{});
+  pendingViz=t.viz?[i,t.viz]:null;
+  $('cur').textContent='loading…';$('dur').textContent='';
   $('player').hidden=false;render();setSession(t);
 }
 const step=d=>{const n=now+d;if(n>=0&&n<D.tracks.length)play(n)};
@@ -119,6 +120,8 @@ audio.ontimeupdate=()=>{
   if(d&&audio.currentTime/d>.6&&warmed!==now&&now<D.tracks.length-1){warmed=now;fetch(D.tracks[now+1].url).catch(()=>{})}
   if('mediaSession' in navigator&&d){try{navigator.mediaSession.setPositionState({duration:d,position:audio.currentTime,playbackRate:1})}catch(e){}}
 };
+audio.onwaiting=()=>{$('cur').textContent='loading…'};
+audio.onplaying=()=>{if(pendingViz){const [i,u]=pendingViz;pendingViz=null;fetch(u).then(r=>r.arrayBuffer()).then(b=>{if(now===i)vd=new Uint8Array(b)}).catch(()=>{})}};
 audio.onended=()=>step(1);
 $('bar').onclick=e=>{const r=$('bar').getBoundingClientRect();if(audio.duration)audio.currentTime=(e.clientX-r.left)/r.width*audio.duration};
 
