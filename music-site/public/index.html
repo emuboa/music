@@ -49,7 +49,9 @@ const lv=new Float32Array(64);
 const fmt=s=>{s=Math.floor(s||0);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
 const get=(u,d)=>fetch(u).then(r=>r.ok?r.json():d).catch(()=>d);
 
-Promise.all([get('config.json',{}),get('tracks.json',{tracks:[]})]).then(([c,d])=>{C=c;D=d;init()});
+Promise.all([get('config.json',{}),get('tracks.json',null)]).then(([c,d])=>{
+  C=c||{};D=Array.isArray(d)?{tracks:d}:(d||{tracks:[],err:1});D.tracks=D.tracks||[];init();
+});
 
 function init(){
   document.title=C.siteTitle||D.album||'MUSIC';
@@ -67,7 +69,7 @@ function init(){
 
 function render(){
   const l=$('list'),st=l.scrollTop;l.textContent='';
-  if(!D.tracks.length){l.textContent='nothing yet';l.style.textAlign='center';return}
+  if(!D.tracks.length){l.textContent=D.err?'could not load tracks.json':'nothing yet';l.style.textAlign='center';return}
   D.tracks.forEach((t,i)=>{
     const r=document.createElement('div');r.className='row';
     const b=document.createElement('button');b.className='t'+(i===now?' on':'');
