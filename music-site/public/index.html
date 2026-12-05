@@ -64,10 +64,9 @@ function init(){
   }
   render();
   if(C.preloadAll!==false)preloadAll();
-  let seen=false;try{seen=sessionStorage.getItem('seen')==='1'}catch(e){}
-  if(C.showNotice!==false&&C.notice&&!seen){
+  if(C.showNotice!==false&&C.notice){
     $('ntext').textContent=C.notice;$('nbtn').textContent=C.noticeButton||'enter';$('notice').hidden=false;
-    $('notice').onclick=()=>{$('notice').hidden=true;try{sessionStorage.setItem('seen','1')}catch(e){}};
+    $('notice').onclick=()=>{$('notice').hidden=true};
   }
 }
 
