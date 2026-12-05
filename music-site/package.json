@@ -2,5 +2,6 @@
   "name": "music-site",
   "version": "1.0.0",
   "private": true,
-  "scripts": { "build": "node build.js" }
+  "scripts": { "build": "node build.js" },
+  "dependencies": { "music-metadata": "^10.6.0" }
 }

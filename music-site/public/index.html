@@ -4,62 +4,136 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>MUSIC</title>
+<link rel="preload" href="tracks.json" as="fetch" crossorigin>
 <style>
-:root{--bg:#fff;--fg:#000;--dim:#a0a0a0;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+:root{--bg:#fff;--fg:#000;--dim:#a0a0a0;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px)}
 @media (prefers-color-scheme:dark){:root{--bg:#000;--fg:#fff;--dim:#666;color-scheme:dark}}
-html,body{height:100%;margin:0}
-body{background:var(--bg);color:var(--fg);font:11px/1.9 "Courier New",ui-monospace,monospace;letter-spacing:.12em;text-transform:uppercase;display:flex;flex-direction:column;align-items:center;justify-content:center}
-main{width:min(360px,86vw);display:flex;flex-direction:column;gap:2.4em}
-h1{font:inherit;margin:0;text-align:center}
-#list{display:flex;flex-direction:column;max-height:55vh;overflow-y:auto}
-.t{all:unset;cursor:pointer;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html,body{min-height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:11px/1.9 "Courier New",ui-monospace,monospace;letter-spacing:.12em;text-transform:uppercase;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px 0 110px}
+main{width:min(360px,86vw);display:flex;flex-direction:column;gap:2em}
+header{text-align:center}
+#cover{width:min(240px,60vw);aspect-ratio:1;object-fit:cover;display:block;margin:0 auto 1.6em}
+#artist{color:var(--dim)}
+#list{display:flex;flex-direction:column;max-height:40vh;overflow-y:auto}
+.row{display:flex;gap:.8em;align-items:flex-start}
+.t{all:unset;cursor:pointer;color:var(--dim);display:grid;grid-template-columns:2.4em 1fr auto;gap:.5em;flex:1;min-width:0}
+.i{all:unset;cursor:pointer;color:var(--dim)}
+.i:hover,.i.on{color:var(--fg)}
+.info{padding:.2em 0 1em 2.9em;display:flex;flex-direction:column;gap:.3em}
+.notes{text-transform:none;letter-spacing:.04em;white-space:pre-line;color:var(--dim)}
 .t:hover,.t.on{color:var(--fg)}
+.t span:nth-child(2){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #bar{height:1px;background:var(--dim);cursor:pointer;position:relative;padding:6px 0;background-clip:content-box}
 #fill{position:absolute;left:0;top:6px;height:1px;width:0;background:var(--fg)}
 #time{display:flex;justify-content:space-between;color:var(--dim)}
-#empty{text-align:center;color:var(--dim)}
+#viz{position:fixed;left:0;right:0;bottom:env(safe-area-inset-bottom,0px);width:100%;height:72px;pointer-events:none}
+#notice{position:fixed;inset:0;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2em;text-align:center;padding:24px;z-index:9;white-space:pre-line}
+#nbtn{all:unset;cursor:pointer;color:var(--dim)}
+#nbtn:hover{color:var(--fg)}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
+<div id="notice" hidden><div id="ntext"></div><button id="nbtn"></button></div>
 <main>
-<h1>MUSIC</h1>
+<header id="head" hidden><img id="cover" alt="" hidden><div id="album"></div><div id="artist"></div></header>
 <div id="list"></div>
-<div id="player" hidden>
-<div id="bar"><div id="fill"></div></div>
-<div id="time"><span id="cur">0:00</span><span id="dur">0:00</span></div>
-</div>
+<div id="player" hidden><div id="bar"><div id="fill"></div></div><div id="time"><span id="cur">0:00</span><span id="dur">0:00</span></div></div>
 </main>
+<canvas id="viz"></canvas>
 <script>
 const $=id=>document.getElementById(id);
-const audio=new Audio();audio.preload='none';
-let tracks=[],now=-1;
+const audio=new Audio();audio.preload='auto';
+let D={tracks:[]},C={},now=-1,open=-1,vd=null,warmed=-1,color='#000';
+const lv=new Float32Array(64);
 const fmt=s=>{s=Math.floor(s||0);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+const get=(u,d)=>fetch(u).then(r=>r.ok?r.json():d).catch(()=>d);
+
+Promise.all([get('config.json',{}),get('tracks.json',{tracks:[]})]).then(([c,d])=>{C=c;D=d;init()});
+
+function init(){
+  document.title=C.siteTitle||D.album||'MUSIC';
+  if(D.album||D.artist||D.cover){
+    $('head').hidden=false;$('album').textContent=D.album||'';$('artist').textContent=D.artist||'';
+    if(D.cover){const i=$('cover');i.onload=()=>i.hidden=false;i.src=D.cover}
+  }
+  render();
+  let seen=false;try{seen=sessionStorage.getItem('seen')==='1'}catch(e){}
+  if(C.showNotice!==false&&C.notice&&!seen){
+    $('ntext').textContent=C.notice;$('nbtn').textContent=C.noticeButton||'enter';$('notice').hidden=false;
+    $('notice').onclick=()=>{$('notice').hidden=true;try{sessionStorage.setItem('seen','1')}catch(e){}};
+  }
+}
 
 function render(){
-  const list=$('list');list.textContent='';
-  if(!tracks.length){const e=document.createElement('div');e.id='empty';e.textContent='nothing yet';list.appendChild(e)}
-  tracks.forEach((t,i)=>{
+  const l=$('list'),st=l.scrollTop;l.textContent='';
+  if(!D.tracks.length){l.textContent='nothing yet';l.style.textAlign='center';return}
+  D.tracks.forEach((t,i)=>{
+    const r=document.createElement('div');r.className='row';
     const b=document.createElement('button');b.className='t'+(i===now?' on':'');
-    b.textContent=String(i+1).padStart(2,'0')+'  '+t.title;
-    b.onclick=()=>play(i);list.appendChild(b);
+    [String(i+1).padStart(2,'0'),t.title,t.dur?fmt(t.dur):''].forEach(x=>{const s=document.createElement('span');s.textContent=x;b.appendChild(s)});
+    b.onclick=()=>play(i);r.appendChild(b);
+    const n=t.info;
+    if(n){const x=document.createElement('button');x.className='i'+(open===i?' on':'');x.textContent='[i]';
+      x.onclick=()=>{open=open===i?-1:i;render()};r.appendChild(x)}
+    l.appendChild(r);
+    if(n&&open===i){
+      const p=document.createElement('div');p.className='info';
+      [['bpm',n.bpm],['sample',n.sample]].forEach(([k,v])=>{if(v){const d=document.createElement('div');d.textContent=k+'  '+v;p.appendChild(d)}});
+      if(n.notes){const d=document.createElement('div');d.className='notes';d.textContent=n.notes;p.appendChild(d)}
+      l.appendChild(p);
+    }
   });
+  l.scrollTop=st;
 }
+
 function play(i){
   if(i===now){audio.paused?audio.play().catch(()=>{}):audio.pause();return}
-  now=i;audio.src=tracks[i].url.replace(/^\//,'');audio.play().catch(()=>{});
-  $('player').hidden=false;render();
+  const t=D.tracks[i];now=i;vd=null;
+  audio.src=t.url;audio.play().catch(()=>{});
+  if(t.viz)fetch(t.viz).then(r=>r.arrayBuffer()).then(b=>{if(now===i)vd=new Uint8Array(b)}).catch(()=>{});
+  $('player').hidden=false;render();setSession(t);
 }
+const step=d=>{const n=now+d;if(n>=0&&n<D.tracks.length)play(n)};
+
+function setSession(t){
+  if(!('mediaSession' in navigator))return;
+  const ms=navigator.mediaSession;
+  ms.metadata=new MediaMetadata({title:t.title,artist:t.artist||D.artist||'',album:D.album||'',
+    artwork:D.cover?[{src:new URL(D.cover,location.href).href,sizes:'800x800'}]:[]});
+  const h=(a,f)=>{try{ms.setActionHandler(a,f)}catch(e){}};
+  h('play',()=>audio.play());h('pause',()=>audio.pause());
+  h('previoustrack',()=>audio.currentTime>3?(audio.currentTime=0):step(-1));
+  h('nexttrack',()=>step(1));
+  h('seekto',e=>{audio.currentTime=e.seekTime});
+  h('seekbackward',()=>{audio.currentTime=Math.max(0,audio.currentTime-10)});
+  h('seekforward',()=>{audio.currentTime+=10});
+}
+
 audio.ontimeupdate=()=>{
   const d=audio.duration||0;
   $('fill').style.width=d?(audio.currentTime/d*100)+'%':'0';
   $('cur').textContent=fmt(audio.currentTime);$('dur').textContent=fmt(d);
+  if(d&&audio.currentTime/d>.6&&warmed!==now&&now<D.tracks.length-1){warmed=now;fetch(D.tracks[now+1].url).catch(()=>{})}
+  if('mediaSession' in navigator&&d){try{navigator.mediaSession.setPositionState({duration:d,position:audio.currentTime,playbackRate:1})}catch(e){}}
 };
-audio.onended=()=>{if(now<tracks.length-1)play(now+1)};
-$('bar').onclick=e=>{
-  const r=$('bar').getBoundingClientRect();
-  if(audio.duration)audio.currentTime=(e.clientX-r.left)/r.width*audio.duration;
-};
-fetch('tracks.json').then(r=>r.json()).then(j=>{tracks=j;render()}).catch(render);
+audio.onended=()=>step(1);
+$('bar').onclick=e=>{const r=$('bar').getBoundingClientRect();if(audio.duration)audio.currentTime=(e.clientX-r.left)/r.width*audio.duration};
+
+const cv=$('viz'),cx=cv.getContext('2d');let W=0,H=0;
+function size(){const r=devicePixelRatio||1;W=cv.clientWidth;H=cv.clientHeight;cv.width=W*r;cv.height=H*r;cx.setTransform(r,0,0,r,0,0);color=getComputedStyle(document.documentElement).getPropertyValue('--fg').trim()||'#000'}
+addEventListener('resize',size);matchMedia('(prefers-color-scheme:dark)').addEventListener('change',size);size();
+(function draw(){
+  const B=D.bands||32;cx.clearRect(0,0,W,H);cx.fillStyle=color;
+  let f=-1;if(vd&&!audio.paused){f=Math.floor(audio.currentTime*(D.fps||20));if((f+1)*B>vd.length)f=-1}
+  const bw=W/B;
+  for(let k=0;k<B;k++){
+    const t=f>=0?Math.pow(vd[f*B+k]/255,1.4):0;
+    lv[k]=t>lv[k]?t:lv[k]*.9;
+    const h=Math.max(1,lv[k]*H);cx.fillRect(k*bw+bw*.2,H-h,bw*.6,h);
+  }
+  requestAnimationFrame(draw);
+})();
 </script>
 </body>
 </html>

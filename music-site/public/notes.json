@@ -1,0 +1,11 @@
+{
+  "_help": "Fallback info for tracks whose file tags have no BPM / sample / comment. Key = file name without the extension. Fill in any of bpm, sample, notes. Empty ones are ignored. Tags inside the file always win.",
+  "01 - elegance": { "bpm": "", "sample": "", "notes": "" },
+  "02 - southside!": { "bpm": "", "sample": "", "notes": "" },
+  "03 - piano": { "bpm": "", "sample": "", "notes": "" },
+  "04 - sigh": { "bpm": "", "sample": "", "notes": "" },
+  "05 - you know": { "bpm": "", "sample": "", "notes": "" },
+  "06 - free": { "bpm": "", "sample": "", "notes": "" },
+  "07 - i've felt it": { "bpm": "", "sample": "", "notes": "" },
+  "08 - 4u": { "bpm": "", "sample": "", "notes": "" }
+}
