@@ -22,6 +22,21 @@ function decode(file) {
   return x;
 }
 
+// Backup tag reader (ffprobe): FL writes the tempo as TBPM, iTunes writes comments as COMM.
+function probeTags(file) {
+  const r = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format_tags', '-of', 'json', file], { maxBuffer: 1 << 24 });
+  if (r.status !== 0) return {};
+  try { return JSON.parse(r.stdout).format.tags || {}; } catch (e) { return {}; }
+}
+
+function decode(file) {
+  const r = ff(['-i', file, '-vn', '-ac', '1', '-ar', String(SR), '-f', 's16le', '-']);
+  if (r.status !== 0) return null;
+  const b = r.stdout, n = Math.floor(b.length / 2), x = new Float32Array(n);
+  for (let i = 0; i < n; i++) x[i] = b.readInt16LE(i * 2) / 32768;
+  return x;
+}
+
 // Backup tag reader: FL Studio writes the tempo as an ID3 TBPM tag.
 function probeBpm(file) {
   const r = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format_tags', '-of', 'json', file], { maxBuffer: 1 << 24 });
@@ -56,7 +71,7 @@ function spectrum(x) {
 const mode = a => { const c = {}; a.filter(Boolean).forEach(x => c[x] = (c[x] || 0) + 1);
   return Object.keys(c).sort((x, y) => c[y] - c[x])[0] || ''; };
 
-const norm = c => (Array.isArray(c) ? c : c ? [c] : []).map(x => typeof x === 'string' ? x : (x && x.text) || '').join('\n');
+const norm = c => (Array.isArray(c) ? c : c ? [c] : []).filter(x => !(x && x.descriptor && /^iTun/i.test(x.descriptor))).map(x => typeof x === 'string' ? x : (x && x.text) || '').join('\n');
 // Understands lines like "BPM: 140", "Sample: Artist - Song", "Notes: ..."; any other line counts as a note.
 function parseInfo(text) {
   const o = {}, rest = [];
@@ -98,9 +113,13 @@ const strip = f => f.replace(/\.[^.]+$/, '').replace(/^\d+[\s._-]+/, '');
     const p = path.join(mdir, e.dir || '', f); let m = { common: {}, format: {} };
     try { m = await mm.parseFile(p); } catch (err) { console.log('could not read tags: ' + f); }
     const c = m.common, base = f.replace(/\.[^.]+$/, ''), info = {};
+    const tg = hasFF ? probeTags(p) : {}, bk = Object.keys(tg).find(k => /^t?bpm$/i.test(k));
     if (c.bpm) info.bpm = Math.round(c.bpm);
-    else if (hasFF) { const b = probeBpm(p); if (b) info.bpm = b; }
-    const pc = parseInfo(norm(c.comment));
+    else if (bk && parseFloat(tg[bk])) info.bpm = Math.round(parseFloat(tg[bk]));
+    let ct = norm(c.comment);
+    if (!ct.trim()) ct = Object.keys(tg).filter(k => /^comment/i.test(k) && !/iTun/i.test(k)).map(k => tg[k]).join('\n');
+    const pc = parseInfo(ct);
+    console.log(f + ' -> bpm ' + (info.bpm || '-') + ', comment ' + (ct.trim() ? JSON.stringify(ct.slice(0, 40)) : 'none'));
     const keys = e.dir ? (isMain ? [e.dir, e.dir + '/' + f, e.dir + '/' + base] : [e.dir + '/' + base, e.dir + '/' + f]) : [f, base];
     const fb = keys.map(k => nj[k]).find(Boolean) || {};
     for (const k of ['bpm', 'sample', 'notes']) {
