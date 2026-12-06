@@ -30,8 +30,9 @@ header{text-align:center}
 #fill{position:absolute;left:0;top:6px;height:1px;width:0;background:var(--fg)}
 #time{display:flex;justify-content:space-between;color:var(--dim)}
 #viz{position:fixed;left:0;right:0;bottom:env(safe-area-inset-bottom,0px);width:100%;height:72px;pointer-events:none}
-#notice{position:fixed;inset:0;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2em;text-align:center;padding:24px;z-index:9;white-space:pre-line}
-#nbtn{all:unset;cursor:pointer;color:var(--dim)}
+#notice{position:fixed;inset:0;background:var(--bg);display:flex;flex-direction:column;align-items:center;gap:2em;padding:32px 24px;z-index:9;overflow-y:auto}
+#ntext{margin-top:auto;width:min(420px,100%);text-align:left;text-transform:none;letter-spacing:.04em;line-height:1.8;white-space:pre-line}
+#nbtn{all:unset;cursor:pointer;color:var(--fg);text-transform:uppercase;margin-bottom:auto;padding-bottom:12px}
 #nbtn:hover{color:var(--fg)}
 [hidden]{display:none!important}
 </style>
@@ -74,7 +75,7 @@ function init(){
   if(C.preloadAll!==false)preloadAll();
   if(C.showNotice!==false&&(C.notice||C._bad)){
     $('ntext').textContent=C.notice||'Welcome.\n\n(config.json could not be read)';$('nbtn').textContent=C.noticeButton||'enter';$('notice').hidden=false;
-    $('notice').onclick=()=>{$('notice').hidden=true};
+    $('nbtn').onclick=()=>{$('notice').hidden=true};
   }
 }
 
